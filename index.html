@@ -1,78 +1,791 @@
 <!DOCTYPE html>
 <html lang="ja">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title> Genshin Shibari Roulette</title>
-    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="styles.css">
-    <link rel="icon" href="favicon.ico">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>一括シルエット変換ツール</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- JSZip for batch ZIP download -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <!-- Google Fonts: Inter & Noto Sans JP -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Inter"', '"Noto Sans JP"', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    /* 透過部分がわかりやすい市松模様背景 */
+    .checkerboard {
+      background-color: #27272a;
+      background-image:
+        linear-gradient(45deg, #3f3f46 25%, transparent 25%),
+        linear-gradient(-45deg, #3f3f46 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #3f3f46 75%),
+        linear-gradient(-45deg, transparent 75%, #3f3f46 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0px;
+    }
+
+    /* カスタムスクロールバー */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #18181b;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #3f3f46;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #52525b;
+    }
+  </style>
 </head>
-<body>
-    <div id="setup" class="container">
-        <h1>原神縛り用ルーレット</h1>
-        <div class="setup-item">
-            <label for="playerCount">プレイヤー:</label>
-            <select id="playerCount">
-                <option value="1">1人</option>
-                <option value="2">2人</option>
-                <option value="3">3人</option>
-                <option value="4">4人</option>
-            </select>
+<body class="bg-zinc-950 text-zinc-100 font-sans min-h-screen flex flex-col">
+
+  <!-- ヘッダー -->
+  <header class="border-b border-zinc-800 bg-zinc-900/80 backdrop-blur sticky top-0 z-20">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="w-9 h-9 rounded-xl bg-zinc-100 text-zinc-950 flex items-center justify-center shadow-sm">
+          <!-- アイコン (SVG) -->
+          <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8v16z"/>
+          </svg>
         </div>
-        <div class="setup-item">
-            <label for="spinCount">縛りの回転回数:</label>
-            <input type="number" id="spinCount" min="1" value="1">
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white leading-tight">一括シルエット変換ツール</h1>
+          <p class="text-[11px] sm:text-xs text-zinc-400">ブラウザ完結・サーバー送信なし・140枚以上対応</p>
         </div>
-        <button id="startButton">開始</button>
+      </div>
+
+      <div class="flex items-center gap-2 sm:gap-3">
+        <span id="fileCountBadge" class="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-zinc-800 text-zinc-300 border border-zinc-700">
+          0 枚選択中
+        </span>
+        <button id="clearAllBtn" type="button" disabled
+          class="px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium border border-zinc-700 text-zinc-300 hover:bg-zinc-800 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition">
+          すべてクリア
+        </button>
+      </div>
     </div>
-    <div id="bossRoulette" class="roulette-container">
-        <div class="pointer"></div>
-        <canvas id="bossWheel" width="500" height="500" class="wheel"></canvas>
-        <div id="bossCenterResult" class="center-result"></div>
+  </header>
+
+  <!-- メインコンテンツ -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 grid grid-cols-1 lg:grid-cols-12 gap-6">
+
+    <!-- 左パネル：設定 & 実行 -->
+    <aside class="lg:col-span-4 space-y-5">
+
+      <!-- 1. 画像アップロード領域 -->
+      <section class="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 sm:p-5 shadow-sm">
+        <h2 class="text-sm font-semibold text-zinc-200 mb-3 flex items-center gap-2">
+          <span class="w-5 h-5 rounded-md bg-zinc-800 text-zinc-300 text-xs flex items-center justify-center font-bold">1</span>
+          画像を追加
+        </h2>
+
+        <div id="dropZone"
+          class="border-2 border-dashed border-zinc-700 hover:border-indigo-500 rounded-xl p-6 text-center cursor-pointer transition bg-zinc-950/50 hover:bg-zinc-900/80">
+          <input id="fileInput" type="file" accept="image/*" multiple class="hidden" />
+          <svg class="w-9 h-9 mx-auto text-zinc-500 mb-2" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+          </svg>
+          <p class="text-sm font-medium text-zinc-200">ここに画像をドロップ</p>
+          <p class="text-xs text-zinc-400 mt-1">またはクリックして複数選択（PNG / JPG / WebP）</p>
+          <p class="text-[11px] text-zinc-500 mt-2">※141枚など大量の画像もそのまま追加できます</p>
+        </div>
+      </section>
+
+      <!-- 2. 変換設定 -->
+      <section class="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 sm:p-5 shadow-sm space-y-5">
+        <h2 class="text-sm font-semibold text-zinc-200 flex items-center gap-2">
+          <span class="w-5 h-5 rounded-md bg-zinc-800 text-zinc-300 text-xs flex items-center justify-center font-bold">2</span>
+          シルエット設定
+        </h2>
+
+        <!-- 抽出モード -->
+        <div class="space-y-2">
+          <label for="modeSelect" class="block text-xs font-medium text-zinc-400">抽出モード</label>
+          <select id="modeSelect"
+            class="w-full rounded-xl bg-zinc-950 border border-zinc-700 text-zinc-100 text-sm px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="alpha">アルファチャンネル（透過PNG向け）</option>
+            <option value="luminance">明るさ（背景白・不透明画像向け）</option>
+          </select>
+          <p id="modeHint" class="text-[11px] text-zinc-500 leading-relaxed">
+            不透明度（アルファ値）がしきい値より大きい部分をシルエット化します。
+          </p>
+        </div>
+
+        <!-- 反転オプション（明るさモード時） -->
+        <div id="invertOptionWrap" class="hidden flex items-center justify-between bg-zinc-950/60 border border-zinc-800 rounded-xl px-3 py-2.5">
+          <label for="invertCheck" class="text-xs font-medium text-zinc-300 cursor-pointer">
+            明暗を反転する（黒背景・白被写体向け）
+          </label>
+          <input id="invertCheck" type="checkbox" class="w-4 h-4 accent-indigo-500 rounded cursor-pointer" />
+        </div>
+
+        <!-- しきい値スライダー -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <label for="thresholdSlider" class="text-xs font-medium text-zinc-400">しきい値（判定の境界）</label>
+            <span id="thresholdValue" class="text-xs font-mono font-semibold text-indigo-400 bg-zinc-950 px-2 py-0.5 rounded border border-zinc-800">20</span>
+          </div>
+          <input id="thresholdSlider" type="range" min="0" max="255" value="20"
+            class="w-full accent-indigo-500 cursor-pointer" />
+          <div class="flex justify-between text-[10px] text-zinc-500 font-mono">
+            <span>0</span>
+            <span>128</span>
+            <span>255</span>
+          </div>
+        </div>
+
+        <!-- シルエット色 -->
+        <div class="space-y-2">
+          <label class="block text-xs font-medium text-zinc-400">シルエット色</label>
+          <div class="flex items-center gap-3 bg-zinc-950 border border-zinc-800 rounded-xl p-2">
+            <input id="silhouetteColor" type="color" value="#000000"
+              class="w-10 h-8 rounded cursor-pointer bg-transparent border-0 p-0" />
+            <input id="silhouetteHex" type="text" value="#000000" maxlength="7"
+              class="flex-1 bg-transparent text-sm font-mono text-zinc-200 focus:outline-none uppercase" />
+          </div>
+        </div>
+
+        <!-- 背景色 -->
+        <div class="space-y-2">
+          <label class="block text-xs font-medium text-zinc-400">背景色</label>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="bgTransparentBtn" type="button"
+              class="px-3 py-2 rounded-xl text-xs font-medium border border-indigo-500 bg-indigo-500/20 text-indigo-200 transition">
+              透過（透明）
+            </button>
+            <button id="bgSolidBtn" type="button"
+              class="px-3 py-2 rounded-xl text-xs font-medium border border-zinc-700 bg-zinc-950 text-zinc-400 hover:text-zinc-200 transition">
+              単色を指定
+            </button>
+          </div>
+
+          <div id="bgColorPickerWrap" class="hidden flex items-center gap-3 bg-zinc-950 border border-zinc-800 rounded-xl p-2 mt-2">
+            <input id="bgColor" type="color" value="#ffffff"
+              class="w-10 h-8 rounded cursor-pointer bg-transparent border-0 p-0" />
+            <input id="bgHex" type="text" value="#FFFFFF" maxlength="7"
+              class="flex-1 bg-transparent text-sm font-mono text-zinc-200 focus:outline-none uppercase" />
+          </div>
+        </div>
+
+        <!-- ファイル名サフィックス -->
+        <div class="space-y-2">
+          <label for="suffixInput" class="block text-xs font-medium text-zinc-400">出力ファイル名の接尾辞（任意）</label>
+          <input id="suffixInput" type="text" value="_silhouette" placeholder="例: _silhouette"
+            class="w-full rounded-xl bg-zinc-950 border border-zinc-700 text-zinc-100 text-sm px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono" />
+          <p class="text-[11px] text-zinc-500">例: <span class="font-mono">image.jpg</span> → <span id="filenamePreview" class="font-mono text-zinc-300">image_silhouette.png</span></p>
+        </div>
+      </section>
+
+      <!-- 3. 一括変換 & ダウンロード -->
+      <section class="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
+        <button id="downloadZipBtn" type="button" disabled
+          class="w-full py-3.5 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 active:bg-indigo-700 disabled:bg-zinc-800 disabled:text-zinc-500 disabled:cursor-not-allowed text-white font-semibold text-sm shadow-lg shadow-indigo-900/30 flex items-center justify-center gap-2 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5M16.5 12L12 16.5m0 0L7.5 12m4.5 4.5V3" />
+          </svg>
+          一括ZIPダウンロード（PNG）
+        </button>
+
+        <!-- プログレスバー -->
+        <div id="progressContainer" class="hidden space-y-2">
+          <div class="flex items-center justify-between text-xs">
+            <span id="progressLabel" class="text-zinc-300 font-medium">変換処理中...</span>
+            <span id="progressPercent" class="font-mono text-indigo-400">0%</span>
+          </div>
+          <div class="w-full h-2.5 bg-zinc-950 rounded-full overflow-hidden border border-zinc-800">
+            <div id="progressBar" class="h-full bg-indigo-500 transition-all duration-150 ease-out" style="width: 0%;"></div>
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- 右パネル：リアルタイム比較プレビュー & サムネイル一覧 -->
+    <section class="lg:col-span-8 flex flex-col gap-5">
+
+      <!-- ビフォー/アフター 比較プレビュー -->
+      <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 sm:p-5 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+          <h2 class="text-sm font-semibold text-zinc-200 flex items-center gap-2">
+            プレビュー比較
+            <span id="activeFileName" class="text-xs font-normal text-zinc-400 truncate max-w-[200px] sm:max-w-xs"></span>
+          </h2>
+          <span id="activeFileMeta" class="text-[11px] font-mono text-zinc-500"></span>
+        </div>
+
+        <!-- 空状態 -->
+        <div id="previewEmpty" class="rounded-xl border border-zinc-800 bg-zinc-950/60 h-64 sm:h-80 flex flex-col items-center justify-center text-zinc-500 p-6 text-center">
+          <svg class="w-12 h-12 mb-3 text-zinc-700" fill="none" stroke="currentColor" stroke-width="1.25" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 15.75l5.159-5.159a2.25 2.25 0 013.182 0l5.159 5.159m-1.5-1.5l1.409-1.409a2.25 2.25 0 013.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 001.5-1.5V6a1.5 1.5 0 00-1.5-1.5H3.75A1.5 1.5 0 002.25 6v12a1.5 1.5 0 001.5 1.5zm10.5-11.25h.008v.008h-.008V8.25zm.375 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" />
+          </svg>
+          <p class="text-sm font-medium text-zinc-400">画像を追加すると、ここにリアルタイム比較が表示されます</p>
+          <p class="text-xs text-zinc-500 mt-1">一覧から任意の画像をクリックしてプレビューを切り替えられます</p>
+        </div>
+
+        <!-- 比較キャンバスエリア -->
+        <div id="previewArea" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div class="space-y-2">
+            <div class="text-[11px] font-medium text-zinc-400 flex items-center justify-between">
+              <span>変換前（元画像）</span>
+            </div>
+            <div class="checkerboard rounded-xl border border-zinc-800 overflow-hidden aspect-square flex items-center justify-center p-2">
+              <canvas id="beforeCanvas" class="max-w-full max-h-full object-contain"></canvas>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <div class="text-[11px] font-medium text-indigo-300 flex items-center justify-between">
+              <span>変換後（シルエット）</span>
+              <span id="bgBadge" class="px-1.5 py-0.5 rounded bg-zinc-800 text-[10px] text-zinc-300">透過</span>
+            </div>
+            <div class="checkerboard rounded-xl border border-zinc-800 overflow-hidden aspect-square flex items-center justify-center p-2">
+              <canvas id="afterCanvas" class="max-w-full max-h-full object-contain"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 読み込んだ画像一覧 -->
+      <div class="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 sm:p-5 shadow-sm flex-1 flex flex-col min-h-[220px]">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-sm font-semibold text-zinc-200">読み込み済みファイル</h2>
+          <span id="listCountText" class="text-xs text-zinc-400">0 件</span>
+        </div>
+
+        <div id="thumbnailGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 max-h-[380px] overflow-y-auto pr-1">
+          <!-- JSでサムネイルカードを挿入 -->
+        </div>
+
+        <div id="listEmpty" class="flex-1 flex items-center justify-center text-xs text-zinc-500 py-8">
+          まだファイルが追加されていません
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- トースト通知用 -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden transform transition-all duration-200">
+    <div id="toastInner" class="px-4 py-3 rounded-xl shadow-xl border text-sm font-medium flex items-center gap-2 bg-zinc-900 border-zinc-700 text-zinc-100">
+      <span id="toastMessage"></span>
     </div>
-    <div id="shibariRoulette" class="roulette-container">
-        <div class="pointer"></div>
-        <canvas id="shibariWheel" width="500" height="500" class="wheel"></canvas>
-        <div id="shibariCenterResult" class="center-result"></div>
-    </div>
-    <div id="nextRoulette" class="roulette-container">
-        <div class="pointer"></div>
-        <canvas id="nextWheel" width="500" height="500" class="wheel"></canvas>
-        <div id="nextCenterResult" class="center-result"></div>
-    </div>
-    <div id="weaponRoulette" class="roulette-container">
-        <div class="pointer"></div>
-        <canvas id="weaponWheel" width="500" height="500" class="wheel"></canvas>
-        <div id="weaponCenterResult" class="center-result"></div>
-    </div>
-    <div class="button-container" id="bossButtons" style="display: none;">
-        <button id="bossSpinButton">スピン</button>
-        <button id="bossStopButton" disabled>ストップ</button>
-        <button id="bossNextButton" disabled>次に進む</button>
-    </div>
-    <div class="button-container" id="shibariButtons" style="display: none;">
-        <button id="shibariSpinButton">スピン</button>
-        <button id="shibariStopButton" disabled>ストップ</button>
-        <button id="shibariNextButton" disabled>次に進む</button>
-    </div>
-    <div class="button-container" id="nextButtons" style="display: none;">
-        <button id="nextSpinButton">スピン</button>
-        <button id="nextStopButton" disabled>ストップ</button>
-        <button id="nextNextButton" disabled>次に進む</button>
-    </div>
-    <div class="button-container" id="weaponButtons" style="display: none;">
-        <button id="weaponSpinButton">スピン</button>
-        <button id="weaponStopButton" disabled>ストップ</button>
-        <button id="weaponNextButton" disabled>次に進む</button>
-    </div>
-    <div id="bossResult" class="result"></div>
-    <div id="shibariResult" class="result"></div>
-    <div id="nextResult" class="result"></div>
-    <div id="weaponResult" class="result"></div>
-    <footer class="container">
-        <p>© 2025 原神縛り用ルーレット. All rights reserved. 原神アセットはHoYoVerseに帰属します。</p>
-    </footer>
-    <script src="script.js"></script>
+  </div>
+
+  <script>
+    (() => {
+      // ===== 状態管理 =====
+      const state = {
+        files: [], // { id, file, url, name }
+        activeIndex: -1,
+        activeImage: null,
+        mode: 'alpha', // 'alpha' | 'luminance'
+        threshold: 20,
+        invert: false,
+        silhouetteColor: '#000000',
+        bgTransparent: true,
+        bgColor: '#ffffff',
+        suffix: '_silhouette',
+        isProcessing: false,
+      };
+
+      // ===== DOM要素取得 =====
+      const el = {
+        dropZone: document.getElementById('dropZone'),
+        fileInput: document.getElementById('fileInput'),
+        clearAllBtn: document.getElementById('clearAllBtn'),
+        fileCountBadge: document.getElementById('fileCountBadge'),
+        listCountText: document.getElementById('listCountText'),
+        modeSelect: document.getElementById('modeSelect'),
+        modeHint: document.getElementById('modeHint'),
+        invertOptionWrap: document.getElementById('invertOptionWrap'),
+        invertCheck: document.getElementById('invertCheck'),
+        thresholdSlider: document.getElementById('thresholdSlider'),
+        thresholdValue: document.getElementById('thresholdValue'),
+        silhouetteColor: document.getElementById('silhouetteColor'),
+        silhouetteHex: document.getElementById('silhouetteHex'),
+        bgTransparentBtn: document.getElementById('bgTransparentBtn'),
+        bgSolidBtn: document.getElementById('bgSolidBtn'),
+        bgColorPickerWrap: document.getElementById('bgColorPickerWrap'),
+        bgColor: document.getElementById('bgColor'),
+        bgHex: document.getElementById('bgHex'),
+        bgBadge: document.getElementById('bgBadge'),
+        suffixInput: document.getElementById('suffixInput'),
+        filenamePreview: document.getElementById('filenamePreview'),
+        downloadZipBtn: document.getElementById('downloadZipBtn'),
+        progressContainer: document.getElementById('progressContainer'),
+        progressLabel: document.getElementById('progressLabel'),
+        progressPercent: document.getElementById('progressPercent'),
+        progressBar: document.getElementById('progressBar'),
+        previewEmpty: document.getElementById('previewEmpty'),
+        previewArea: document.getElementById('previewArea'),
+        beforeCanvas: document.getElementById('beforeCanvas'),
+        afterCanvas: document.getElementById('afterCanvas'),
+        activeFileName: document.getElementById('activeFileName'),
+        activeFileMeta: document.getElementById('activeFileMeta'),
+        thumbnailGrid: document.getElementById('thumbnailGrid'),
+        listEmpty: document.getElementById('listEmpty'),
+        toast: document.getElementById('toast'),
+        toastInner: document.getElementById('toastInner'),
+        toastMessage: document.getElementById('toastMessage'),
+      };
+
+      // ===== ユーティリティ =====
+      let toastTimer = null;
+      function showToast(message, type = 'info') {
+        el.toastMessage.textContent = message;
+        el.toastInner.className = 'px-4 py-3 rounded-xl shadow-xl border text-sm font-medium flex items-center gap-2 ';
+        if (type === 'error') {
+          el.toastInner.className += 'bg-red-950/95 border-red-700 text-red-100';
+        } else if (type === 'success') {
+          el.toastInner.className += 'bg-emerald-950/95 border-emerald-700 text-emerald-100';
+        } else {
+          el.toastInner.className += 'bg-zinc-900/95 border-zinc-700 text-zinc-100';
+        }
+        el.toast.classList.remove('hidden');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.toast.classList.add('hidden'), 3200);
+      }
+
+      function hexToRgb(hex) {
+        const clean = hex.replace('#', '');
+        const valid = clean.length === 6 ? clean : '000000';
+        const num = parseInt(valid, 16);
+        return {
+          r: (num >> 16) & 255,
+          g: (num >> 8) & 255,
+          b: num & 255,
+        };
+      }
+
+      function normalizeHex(val, fallback) {
+        const v = val.trim();
+        if (/^#[0-9a-fA-F]{6}$/.test(v)) return v.toUpperCase();
+        return fallback;
+      }
+
+      function getOutputFileName(originalName) {
+        const dotIdx = originalName.lastIndexOf('.');
+        const base = dotIdx > 0 ? originalName.slice(0, dotIdx) : originalName;
+        return `${base}${state.suffix}.png`;
+      }
+
+      function loadImageFromUrl(url) {
+        return new Promise((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = () => reject(new Error('画像の読み込みに失敗しました'));
+          img.src = url;
+        });
+      }
+
+      // ===== コア：シルエット描画ロジック =====
+      function renderSilhouetteToCanvas(img, canvas) {
+        const w = img.naturalWidth || img.width;
+        const h = img.naturalHeight || img.height;
+        canvas.width = w;
+        canvas.height = h;
+
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.clearRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+
+        const imageData = ctx.getImageData(0, 0, w, h);
+        const data = imageData.data;
+
+        const sil = hexToRgb(state.silhouetteColor);
+        const bg = hexToRgb(state.bgColor);
+        const threshold = state.threshold;
+        const isAlphaMode = state.mode === 'alpha';
+        const invert = state.invert;
+        const bgTransparent = state.bgTransparent;
+
+        for (let i = 0; i < data.length; i += 4) {
+          const r = data[i];
+          const g = data[i + 1];
+          const b = data[i + 2];
+          const a = data[i + 3];
+
+          let isSilhouette = false;
+
+          if (isAlphaMode) {
+            // アルファチャンネルがしきい値より大きい画素をシルエット化
+            isSilhouette = a > threshold;
+          } else {
+            // 透明画素はシルエットから除外
+            if (a > 10) {
+              // 人間の視覚に近い輝度計算 (ITU-R BT.601)
+              const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+              isSilhouette = invert ? lum > threshold : lum < threshold;
+            }
+          }
+
+          if (isSilhouette) {
+            data[i] = sil.r;
+            data[i + 1] = sil.g;
+            data[i + 2] = sil.b;
+            data[i + 3] = 255;
+          } else {
+            if (bgTransparent) {
+              data[i] = 0;
+              data[i + 1] = 0;
+              data[i + 2] = 0;
+              data[i + 3] = 0;
+            } else {
+              data[i] = bg.r;
+              data[i + 1] = bg.g;
+              data[i + 2] = bg.b;
+              data[i + 3] = 255;
+            }
+          }
+        }
+
+        ctx.putImageData(imageData, 0, 0);
+      }
+
+      // ===== プレビュー更新 =====
+      function updatePreview() {
+        if (!state.activeImage || state.activeIndex < 0) {
+          el.previewEmpty.classList.remove('hidden');
+          el.previewArea.classList.add('hidden');
+          el.activeFileName.textContent = '';
+          el.activeFileMeta.textContent = '';
+          return;
+        }
+
+        const item = state.files[state.activeIndex];
+        el.previewEmpty.classList.add('hidden');
+        el.previewArea.classList.remove('hidden');
+        el.activeFileName.textContent = `- ${item.name}`;
+        el.activeFileMeta.textContent = `${state.activeImage.naturalWidth} × ${state.activeImage.naturalHeight}px`;
+        el.bgBadge.textContent = state.bgTransparent ? '透過' : state.bgColor.toUpperCase();
+
+        // Before
+        const bCanvas = el.beforeCanvas;
+        bCanvas.width = state.activeImage.naturalWidth;
+        bCanvas.height = state.activeImage.naturalHeight;
+        const bCtx = bCanvas.getContext('2d');
+        bCtx.clearRect(0, 0, bCanvas.width, bCanvas.height);
+        bCtx.drawImage(state.activeImage, 0, 0);
+
+        // After
+        renderSilhouetteToCanvas(state.activeImage, el.afterCanvas);
+      }
+
+      async function selectFile(index) {
+        if (index < 0 || index >= state.files.length) return;
+        state.activeIndex = index;
+
+        // アクティブ枠の更新
+        document.querySelectorAll('.thumb-card').forEach((card, i) => {
+          if (i === index) {
+            card.classList.add('ring-2', 'ring-indigo-500', 'border-indigo-500');
+            card.classList.remove('border-zinc-800');
+          } else {
+            card.classList.remove('ring-2', 'ring-indigo-500', 'border-indigo-500');
+            card.classList.add('border-zinc-800');
+          }
+        });
+
+        try {
+          state.activeImage = await loadImageFromUrl(state.files[index].url);
+          updatePreview();
+        } catch (err) {
+          console.error(err);
+          showToast('プレビュー画像の読み込みに失敗しました', 'error');
+        }
+      }
+
+      // ===== サムネイル一覧描画 =====
+      function updateCounts() {
+        const count = state.files.length;
+        el.fileCountBadge.textContent = `${count} 枚選択中`;
+        el.listCountText.textContent = `${count} 件`;
+        el.clearAllBtn.disabled = count === 0 || state.isProcessing;
+        el.downloadZipBtn.disabled = count === 0 || state.isProcessing;
+        el.listEmpty.classList.toggle('hidden', count > 0);
+      }
+
+      function renderThumbnailList() {
+        el.thumbnailGrid.innerHTML = '';
+        const fragment = document.createDocumentFragment();
+
+        state.files.forEach((item, idx) => {
+          const card = document.createElement('button');
+          card.type = 'button';
+          card.className = `thumb-card group relative flex flex-col rounded-xl overflow-hidden border bg-zinc-950 text-left transition hover:border-zinc-600 focus:outline-none ${
+            idx === state.activeIndex ? 'ring-2 ring-indigo-500 border-indigo-500' : 'border-zinc-800'
+          }`;
+
+          const imgWrap = document.createElement('div');
+          imgWrap.className = 'checkerboard w-full aspect-square flex items-center justify-center p-1.5 overflow-hidden';
+
+          const img = document.createElement('img');
+          img.src = item.url;
+          img.alt = item.name;
+          img.loading = 'lazy';
+          img.className = 'max-w-full max-h-full object-contain';
+          imgWrap.appendChild(img);
+
+          const caption = document.createElement('div');
+          caption.className = 'px-2 py-1.5 text-[10px] text-zinc-300 truncate w-full border-t border-zinc-800/80';
+          caption.textContent = item.name;
+
+          card.appendChild(imgWrap);
+          card.appendChild(caption);
+          card.addEventListener('click', () => selectFile(idx));
+          fragment.appendChild(card);
+        });
+
+        el.thumbnailGrid.appendChild(fragment);
+        updateCounts();
+      }
+
+      // ===== ファイル追加 =====
+      function addFiles(fileList) {
+        const incoming = Array.from(fileList).filter((f) => f.type.startsWith('image/'));
+        if (incoming.length === 0) {
+          showToast('画像ファイルを選択してください', 'error');
+          return;
+        }
+
+        const wasEmpty = state.files.length === 0;
+        incoming.forEach((file) => {
+          state.files.push({
+            id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}_${Math.random()}`,
+            file,
+            url: URL.createObjectURL(file),
+            name: file.name,
+          });
+        });
+
+        renderThumbnailList();
+        if (wasEmpty) {
+          selectFile(0);
+        }
+        showToast(`${incoming.length} 枚の画像を追加しました`, 'success');
+      }
+
+      // ===== 全クリア =====
+      function clearAll() {
+        if (state.isProcessing) return;
+        state.files.forEach((item) => URL.revokeObjectURL(item.url));
+        state.files = [];
+        state.activeIndex = -1;
+        state.activeImage = null;
+        el.fileInput.value = '';
+        renderThumbnailList();
+        updatePreview();
+        el.progressContainer.classList.add('hidden');
+        showToast('すべての画像をクリアしました');
+      }
+
+      // ===== 一括ZIP変換・ダウンロード =====
+      async function processAndDownloadZip() {
+        if (state.files.length === 0 || state.isProcessing) return;
+
+        state.isProcessing = true;
+        updateCounts();
+        el.progressContainer.classList.remove('hidden');
+        el.progressBar.style.width = '0%';
+        el.progressPercent.textContent = '0%';
+        el.progressLabel.textContent = '変換準備中...';
+
+        const zip = new JSZip();
+        const offCanvas = document.createElement('canvas');
+        const total = state.files.length;
+        const usedNames = new Map();
+
+        try {
+          for (let i = 0; i < total; i++) {
+            const item = state.files[i];
+            const img = await loadImageFromUrl(item.url);
+            renderSilhouetteToCanvas(img, offCanvas);
+
+            const blob = await new Promise((resolve) => offCanvas.toBlob(resolve, 'image/png'));
+            if (!blob) throw new Error(`${item.name} のPNG変換に失敗しました`);
+
+            // 同名ファイル重複対策
+            let outName = getOutputFileName(item.name);
+            if (usedNames.has(outName)) {
+              const count = usedNames.get(outName) + 1;
+              usedNames.set(outName, count);
+              const dotIdx = outName.lastIndexOf('.');
+              outName = `${outName.slice(0, dotIdx)}_${count}${outName.slice(dotIdx)}`;
+            } else {
+              usedNames.set(outName, 0);
+            }
+
+            zip.file(outName, blob);
+
+            const pct = Math.round(((i + 1) / total) * 85);
+            el.progressBar.style.width = `${pct}%`;
+            el.progressPercent.textContent = `${pct}%`;
+            el.progressLabel.textContent = `変換中 (${i + 1} / ${total})`;
+
+            // UIフリーズ防止のためイベントループに制御を返す
+            if (i % 2 === 0) {
+              await new Promise((r) => setTimeout(r, 0));
+            }
+          }
+
+          el.progressLabel.textContent = 'ZIPファイルを作成中...';
+          const zipBlob = await zip.generateAsync(
+            { type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } },
+            (meta) => {
+              const pct = 85 + Math.round((meta.percent / 100) * 15);
+              el.progressBar.style.width = `${pct}%`;
+              el.progressPercent.textContent = `${pct}%`;
+            }
+          );
+
+          const downloadUrl = URL.createObjectURL(zipBlob);
+          const a = document.createElement('a');
+          a.href = downloadUrl;
+          a.download = `silhouettes_${total}files.zip`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(downloadUrl), 5000);
+
+          el.progressLabel.textContent = '完了しました！';
+          showToast(`${total} 枚の画像をZIPでダウンロードしました`, 'success');
+        } catch (err) {
+          console.error(err);
+          el.progressLabel.textContent = 'エラーが発生しました';
+          showToast(err.message || '一括変換中にエラーが発生しました', 'error');
+        } finally {
+          state.isProcessing = false;
+          updateCounts();
+        }
+      }
+
+      // ===== イベントリスナー登録 =====
+      el.dropZone.addEventListener('click', () => el.fileInput.click());
+      el.fileInput.addEventListener('change', (e) => {
+        if (e.target.files?.length) addFiles(e.target.files);
+      });
+
+      ['dragenter', 'dragover'].forEach((ev) => {
+        el.dropZone.addEventListener(ev, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          el.dropZone.classList.add('border-indigo-500', 'bg-indigo-500/10');
+        });
+      });
+
+      ['dragleave', 'drop'].forEach((ev) => {
+        el.dropZone.addEventListener(ev, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          el.dropZone.classList.remove('border-indigo-500', 'bg-indigo-500/10');
+        });
+      });
+
+      el.dropZone.addEventListener('drop', (e) => {
+        if (e.dataTransfer?.files?.length) addFiles(e.dataTransfer.files);
+      });
+
+      el.clearAllBtn.addEventListener('click', clearAll);
+      el.downloadZipBtn.addEventListener('click', processAndDownloadZip);
+
+      // モード変更
+      el.modeSelect.addEventListener('change', (e) => {
+        state.mode = e.target.value;
+        if (state.mode === 'alpha') {
+          el.modeHint.textContent = '不透明度（アルファ値）がしきい値より大きい部分をシルエット化します。';
+          el.invertOptionWrap.classList.add('hidden');
+          state.threshold = 20;
+        } else {
+          el.modeHint.textContent = '画像の明るさ（輝度）がしきい値より暗い部分をシルエット化します。';
+          el.invertOptionWrap.classList.remove('hidden');
+          state.threshold = 200;
+        }
+        el.thresholdSlider.value = state.threshold;
+        el.thresholdValue.textContent = state.threshold;
+        updatePreview();
+      });
+
+      // 反転チェック
+      el.invertCheck.addEventListener('change', (e) => {
+        state.invert = e.target.checked;
+        updatePreview();
+      });
+
+      // しきい値スライダー
+      el.thresholdSlider.addEventListener('input', (e) => {
+        state.threshold = Number(e.target.value);
+        el.thresholdValue.textContent = state.threshold;
+        updatePreview();
+      });
+
+      // シルエット色
+      el.silhouetteColor.addEventListener('input', (e) => {
+        state.silhouetteColor = e.target.value;
+        el.silhouetteHex.value = e.target.value.toUpperCase();
+        updatePreview();
+      });
+      el.silhouetteHex.addEventListener('change', (e) => {
+        const hex = normalizeHex(e.target.value, state.silhouetteColor);
+        state.silhouetteColor = hex;
+        el.silhouetteColor.value = hex;
+        el.silhouetteHex.value = hex;
+        updatePreview();
+      });
+
+      // 背景モード切替
+      el.bgTransparentBtn.addEventListener('click', () => {
+        state.bgTransparent = true;
+        el.bgTransparentBtn.className = 'px-3 py-2 rounded-xl text-xs font-medium border border-indigo-500 bg-indigo-500/20 text-indigo-200 transition';
+        el.bgSolidBtn.className = 'px-3 py-2 rounded-xl text-xs font-medium border border-zinc-700 bg-zinc-950 text-zinc-400 hover:text-zinc-200 transition';
+        el.bgColorPickerWrap.classList.add('hidden');
+        updatePreview();
+      });
+
+      el.bgSolidBtn.addEventListener('click', () => {
+        state.bgTransparent = false;
+        el.bgSolidBtn.className = 'px-3 py-2 rounded-xl text-xs font-medium border border-indigo-500 bg-indigo-500/20 text-indigo-200 transition';
+        el.bgTransparentBtn.className = 'px-3 py-2 rounded-xl text-xs font-medium border border-zinc-700 bg-zinc-950 text-zinc-400 hover:text-zinc-200 transition';
+        el.bgColorPickerWrap.classList.remove('hidden');
+        updatePreview();
+      });
+
+      // 背景色
+      el.bgColor.addEventListener('input', (e) => {
+        state.bgColor = e.target.value;
+        el.bgHex.value = e.target.value.toUpperCase();
+        updatePreview();
+      });
+      el.bgHex.addEventListener('change', (e) => {
+        const hex = normalizeHex(e.target.value, state.bgColor);
+        state.bgColor = hex;
+        el.bgColor.value = hex;
+        el.bgHex.value = hex;
+        updatePreview();
+      });
+
+      // ファイル名接尾辞
+      el.suffixInput.addEventListener('input', (e) => {
+        state.suffix = e.target.value;
+        el.filenamePreview.textContent = `image${state.suffix}.png`;
+      });
+    })();
+  </script>
 </body>
 </html>
